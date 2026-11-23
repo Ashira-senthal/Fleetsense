@@ -49,16 +49,15 @@ pages = [
 
 page = st.navigation(pages, position="top")
 
-# Compact global header + KPI strip.
 kpis = get_overview_kpis(OUTPUTS_DIR)
 meta = load_json_output("interpret_meta.json", OUTPUTS_DIR)
 profiles = load_cluster_profiles(OUTPUTS_DIR)
 
 head_left, head_right = st.columns([3.5, 1], vertical_alignment="center")
 with head_left:
-    st.title("FleetSense: Delhi bus mobility patterns")
+    st.title("FleetSense: Urban mobility patterns")
     st.caption(
-        "Which parts of Delhi behave alike, and when? Bus GPS pings grouped into "
+        "Which parts of the city behave alike, and when? Transit pings grouped into "
         "H3 hexagons and clustered without labels."
     )
 with head_right:
