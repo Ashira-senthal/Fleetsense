@@ -56,9 +56,9 @@ profiles = load_cluster_profiles(OUTPUTS_DIR)
 
 head_left, head_right = st.columns([3.5, 1], vertical_alignment="center")
 with head_left:
-    st.title("FleetSense: Delhi bus mobility patterns")
+    st.title("FleetSense: Delhi taxi mobility patterns")
     st.caption(
-        "Which parts of Delhi behave alike, and when? Bus GPS pings grouped into "
+        "Which parts of Delhi behave alike, and when? Taxi GPS pings grouped into "
         "H3 hexagons and clustered without labels."
     )
 with head_right:
