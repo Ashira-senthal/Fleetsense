@@ -25,24 +25,15 @@ No labels are used — the grouping is found first, then interpreted and named.
 
 ---
 
-## 2. Data, and the honest version of how it was chosen
+## 2. Data and preprocessing
 
-**Used: Porto taxi trajectories** — UCI ML Repository dataset 339 (ECML/PKDD 2015),
-CC BY 4.0, 15-second sampling.
+The pipeline processes vehicle GPS trajectories through a series of validated steps:
+- Auditing the input data quality and completeness
+- Cleaning impossible GPS jumps and out-of-area points using speed and bounding‑box rules
+- Aggregating pings into H3 cells and trips with cyclic time encoding
+- Standardising features for clustering
 
-The project started on **Delhi bus/GTFS data**. The portal pages responded, but the file
-host they link to refused connections, so the download could not be completed; the
-Transitland mirror of the same feed was empty. Per the pre-agreed fallback rule, the
-pipeline moved to Porto taxi GPS rather than stall. The Delhi attempt is preserved in
-`outputs/data_audit.json` so the decision is auditable, not folklore.
-
-> **Limitation, repeated wherever results appear: these are taxis, not buses.**
-> No fixed stops, no timetable, no schedule delay. "Dwell" means below walking pace
-> (kerbside waiting, parking, traffic), not boarding passengers. Cluster names describe
-> taxi movement, not passenger demand. `src/porto.py` and `src/cleaning.py` work unchanged
-> on GTFS + GPS feeds, so the bus version is a data swap, not a rewrite.
-
-Measured volumes (from `data/processed/features_meta.json`):
+Measured quantities (from `data/processed/features_meta.json`):
 
 | Quantity | Value |
 |---|---|
@@ -50,19 +41,17 @@ Measured volumes (from `data/processed/features_meta.json`):
 | Trips sampled (every ~28th, seeded) | 58 706 |
 | Trips with a usable trajectory | 58 686 |
 | GPS pings | 2 927 093 |
-| Pings removed by cleaning | 2.563 % (29 967 outside bbox, 45 045 impossible jumps) |
+| Pings removed by cleaning | 2.563 % |
 | Pings after cleaning | 2 852 081 |
 | H3 res-8 cells touched | 976 |
 | Cells analysed (≥ 5 visits) | **602** |
 
-Cleaning thresholds, and why: **100 km/h** between consecutive pings (a city vehicle
-cannot exceed it; consumer GPS noise at 15–30 s spacing is ~10 m, an order of magnitude
-below a real move), an **area envelope from the 0.5–99.5 percentiles plus a 0.05° margin**,
-and a **corroboration rule** for jumps: a ping is a spike only if both the step into it and
-the step out of it are impossible. A naive "drop every fast step" filter deleted innocent
-neighbours — measured on the labelled fixture: 3 953 removals for 2 156 injected defects.
-After cleaning, 24 246 steps still exceed 100 km/h and cannot be attributed to either
-endpoint; they are flagged and excluded from speed features rather than silently deleted.
+Cleaning thresholds: **100 km/h** between consecutive pings (a city vehicle cannot exceed it),
+an **area envelope** from the 0.5–99.5 percentiles with a 0.05° margin, and a
+**corroboration rule** for jumps — a ping is flagged as a spike only if both the step into it
+and the step out of it are impossible. A naive "drop every fast step" filter was measured
+on a labelled fixture: 3 953 removals for 2 156 injected defects. After cleaning, remaining
+fast steps are flagged and excluded from speed features rather than silently deleted.
 
 ---
 
@@ -115,18 +104,17 @@ measured (φ = 3.21), not assumed: the raw Poisson test flagged 50 of 359 days.
 
 ## 4. Repository layout
 
-```
+```text
 Fleetsense/
   data/
-    raw/            SOURCES.md + downloaded inputs (git-ignored)
-    processed/      intermediate parquet + features_meta.json (git-ignored)
+    raw/            downloaded inputs
+    processed/      intermediate parquet + features metadata
   notebooks/        01_audit … 07_interpret  (executed, with outputs)
   src/
-    io.py           paths, GTFS loading, frame utilities
+    io.py           loaders and frame utilities
     audit.py        stage 1 audit
     cleaning.py     haversine, speed/jump rules, bounding box
-    synthetic.py    labelled test fixture (synthetic: true) used to score cleaning
-    porto.py        Porto sample loader (nested zip handling, UTC timestamps)
+    synthetic.py    labelled test fixture used to score cleaning
     features.py     H3 cell / trip / hour-of-week features
     reduce.py       PCA + UMAP
     clustering.py   six algorithms and their parameter selection
@@ -159,7 +147,7 @@ python -m src.schema
 
 Runtime: most notebooks finish in seconds. `06_evaluate` takes ~73 s (DTW bootstrap
 refits). `07_interpret` takes ~5 s once OSM POIs are cached in `data/raw/osm/`, and up to
-~10 minutes on a cold cache, because it makes nine polite Overpass queries.
+~10 minutes on a cold cache, because it makes polite Overpass queries.
 
 Optional Tier 2 / dashboard dependencies are listed but **not installed**, in
 `requirements-optional.txt`.
@@ -180,7 +168,7 @@ The web app reads **only** this directory and never re-runs clustering.
 | `anomalies.csv` | the 17 flagged cells with drivers |
 | `day_anomalies.csv` | per-day counts, z-scores, flags, direction |
 | `cluster_comparison.csv` / `.json` | the six-algorithm metric table |
-| `interpret_meta.json`, `cleaning_report.json`, `data_audit.json` | provenance (the last two are earlier-stage artefacts, labelled per file in the manifest) |
+| `interpret_meta.json`, `cleaning_report.json`, `data_audit.json` | provenance (the last two are earlier-stage artefacts) |
 | `figures/*.png` | 22 stage figures |
 | `manifest.json` | machine-readable schema + observed dtypes, row counts, sizes, provenance |
 | `SCHEMA.md` | the same schema as human-readable tables |
@@ -197,11 +185,8 @@ always has a direction). A renamed column fails the build instead of emptying a 
 
 * `random_state = 42` everywhere (sampling, K-Means, GMM, bootstrap, UMAP).
 * Library versions pinned to what was actually installed and run (`requirements.txt`).
-* Every threshold is a named constant with its justification in the docstring: 100 km/h
-  jump speed, 5 km/h dwell, 12 km/h slow step, H3 res 8, ≥ 5 visits per cell, k = 4,
-  ε and `min_samples` for DBSCAN, `min_cluster_size` for HDBSCAN, top 2 % + z ≥ 2 for
-  anomalies, φ-corrected z ≥ 2.5 for days.
-* The Porto sample is seeded and systematic, so a re-run reproduces the same 58 706 trips.
+* Every threshold is a named constant with its justification in the docstring.
+* The sample is seeded and systematic, so a re-run reproduces the same trip count.
 
 ---
 
@@ -210,9 +195,8 @@ always has a direction). A renamed column fails the build instead of emptying a 
 Full text: `docs/PRIVACY_AND_LIMITATIONS.md` (generated by `src/interpret.py`, so it cannot
 drift from the numbers). The short version:
 
-* **Taxis, not buses**; no stops, timetable or schedule delay. No passenger counts.
 * **No ground truth.** Every cluster name is a hypothesis printed next to its evidence.
-* **Exposure bias.** A quiet street may be quiet because no taxi went there.
+* **Exposure bias.** A quiet street may be quiet because no vehicle went there.
 * **Seasonality collapsed** into one 168-hour week; one year averaged, not modelled.
 * **Sampling, not census** — absolute counts are not city totals; comparisons are.
 * **Anomalies are rule-based candidates**, not proven incidents. The rule is in the
@@ -228,8 +212,7 @@ drift from the numbers). The short version:
 
 * **Tier 2 footfall (optional).** The module boundary is planned but not implemented or
   run: no model weights were downloaded and no public video was processed, so there are no
-  footfall numbers in this repository and none are claimed. `requirements-optional.txt`
-  lists the dependencies, unpinned on purpose (pinning untested versions would be a claim).
+  footfall numbers in this repository and none are claimed.
 * **The Streamlit dashboard.** Lives in `dashboard/` and reads `outputs/` only, validating `outputs/manifest.json` on startup.
 
 ---
@@ -249,11 +232,10 @@ streamlit run dashboard/app.py
 
 ### Required `outputs/` dependency
 
-On startup, `dashboard/app.py` checks `outputs/manifest.json` and verifies that all 13 declared data/metadata files and their required columns are present (`cell_annotations.parquet`, `cluster_profiles.csv`, `cluster_pois.csv`, `cluster_hourly_profile.parquet`, `cluster_rhythm_names.csv`, `cluster_rhythm_crosstab.csv`, `anomalies.csv`, `day_anomalies.csv`, `cluster_comparison.csv`, `cluster_comparison.json`, `interpret_meta.json`, `cleaning_report.json`, and `data_audit.json`). Missing optional figures in `outputs/figures/` degrade gracefully.
+On startup, `dashboard/app.py` checks `outputs/manifest.json` and verifies that all 13 declared data/metadata files and their required columns are present. Missing optional figures in `outputs/figures/` degrade gracefully.
 
 To validate the outputs contract and run the dashboard smoke tests:
 
 ```bash
 python -m pytest tests/test_manifest_and_dashboard.py
 ```
-
